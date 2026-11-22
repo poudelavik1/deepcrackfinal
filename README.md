@@ -176,6 +176,47 @@ python train_deepcrack.py recipe [--recipe tuned|benchmark]   # the recipe vs th
 The metrics are the benchmark's: pooled over all pixels of a split, F1 at 2 px tolerance counts a
 predicted pixel as correct within 2 px of a labelled one and vice versa.
 
+## combined_v1: own drone data + public datasets
+
+[`train_deepcrack_combined.py`](train_deepcrack_combined.py) trains the same recipe on the combined_v1 dataset
+(11,333 train / 1,126 val / 3,172 test tiles: own RAMA8, EH104, EAST, KCP + public CSD, UDTRI, NCCD). It imports the
+model, the recipe and the augmentation from `train_deepcrack.py` unchanged, so they are the ablation's
+(`python train_deepcrack_combined.py recipe`: 54 of 54 settings match `FINAL.yaml`). `best.pt` has the same format, so
+`train_deepcrack.py predict` uses it directly.
+
+What changes, because the dataset asks for it (its `README.md`):
+
+| | combined_v1 script (default) | as in the ablation |
+|---|---|---|
+| Ignore maps (1 px ring around every crack) | left out of the loss and not scored; all-pixel scores stored too (`IoU(all)`, `metrics_all_pixels`) | `--no-ignore` |
+| Sampling | own and public 50 % of the draws each (manifest `weight`), 11,333 draws per epoch | `--sampling uniform` |
+| Val | own tiles only: best epoch and threshold are chosen on your imagery | |
+| Test | at the val threshold, per source, per domain (own, public, CSD), all, and `own_macro` (mean of the 4 own sources) | one pooled number |
+
+Checked on CPU before the first server run: with no ignored pixel the loss and both metric sets equal `bce_dice` and
+`score_split` exactly; the ignore map gets the same crop, flips, rotation and affine warp as the mask (60/60 tiles);
+NCCD's 224 px tiles are padded to the 256 crop; balanced sampling draws 49.5 % own tiles; `evaluate` reproduces the
+test scores of `train`; an interrupted run resumes from `last.pt`.
+
+Upload the dataset once (laptop, PowerShell; about 1.2 GB), then train on ASL:
+
+```powershell
+tar -cf "$env:TEMP\combined_v1.tar" -C "E:\STRUCTURAL ENGINEERING\thesis\crackdetection\DATASETS\New dataset" combined_v1
+scp "$env:TEMP\combined_v1.tar" asl.ait.ac.th:~/
+```
+
+```bash
+tar -xf ~/combined_v1.tar -C ~ && rm ~/combined_v1.tar                                  # -> ~/combined_v1
+cd ~/deepcrackfinal && git pull
+DATA=~/combined_v1 OUT=~/deepcrack_runs/combined_v1 sbatch --array=0-2 slurm/train_combined.sbatch   # seeds 0 1 2
+DATA=~/combined_v1 RUNS=~/deepcrack_runs/combined_v1 PER_TILE=1 sbatch slurm/evaluate_combined.sbatch  # optional rescoring
+```
+
+Each seed writes `seed_n/test_per_source.csv`; after every finished seed, `summary.csv` holds mean ± std per split and
+group (rows `test,own` / `RAMA8` / `EH104` / `EAST` / `KCP` / `own_macro` are the thesis result; public rows show how
+it generalizes). The test split has few crack tiles from EAST (34) and KCP (44), so those two vary more between seeds.
+A seed takes about as long as the ablation runs (13.6k tiles: 1.3 h on an RTX A6000).
+
 ## On the ASL cluster
 
 ```bash
