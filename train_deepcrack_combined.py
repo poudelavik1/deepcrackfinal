@@ -24,7 +24,9 @@ What combined_v1 adds (see its README.md):
                 ("metrics_all_pixels", comparable with the earlier runs). --no-ignore trains as in the ablation.
   sampling      own and public tiles 50 % each of the training draws (manifest column 'weight'); one epoch = as many
                 draws as there are training tiles. --sampling uniform shuffles the tiles as in the ablation.
-  val           own data only, so the best epoch and the threshold are chosen on your own imagery.
+  val           own data only, so the best epoch and the threshold are chosen on your own imagery. Each epoch is
+                scored by tolerance F1 (a pixel counts within 3 px of the other mask, ignored pixels left out), best
+                of thresholds 0.1-0.7, per source and over all val tiles ("ALL" picks the best epoch).
   test          at the val threshold, per source (RAMA8, EH104, EAST, KCP = the thesis result; CSD_*, NCCD, UDTRI),
                 per domain (own, public, CSD), over everything, and own_macro = mean of the own sources.
 
@@ -195,19 +197,56 @@ def masked_bce_dice(logits: torch.Tensor, target: torch.Tensor, valid: torch.Ten
     return bce + (1 - dice)
 
 
+VAL_THRESHOLDS = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]
+VAL_TOLERANCE = 3   # px
+
+
+def tol_f1(prob: np.ndarray, gt: np.ndarray, ign: np.ndarray, thr: float = 0.5, tol: int = VAL_TOLERANCE):
+    """F1 counts where a prediction counts if within `tol` px of a crack, ignore pixels excluded:
+    (precision hits, predicted, recall hits, crack pixels)."""
+    valid = ign == 0
+    pred = (prob >= thr) & valid
+    gt = (gt > 0) & valid
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * tol + 1, 2 * tol + 1))
+    gt_d = cv2.dilate(gt.astype(np.uint8), k) > 0
+    pr_d = cv2.dilate(pred.astype(np.uint8), k) > 0
+    tp_p = (pred & gt_d).sum()
+    tp_r = (gt & pr_d).sum()
+    return tp_p, pred.sum(), tp_r, gt.sum()
+
+
+def best_of(counts: np.ndarray) -> dict[str, float]:
+    """Best F1 over VAL_THRESHOLDS from summed tol_f1 counts (rows = thresholds)."""
+    P = counts[:, 0] / np.maximum(counts[:, 1], 1)
+    R = counts[:, 2] / np.maximum(counts[:, 3], 1)
+    F = 2 * P * R / np.maximum(P + R, 1e-9)
+    i = int(F.argmax())
+    return {"threshold": VAL_THRESHOLDS[i], "precision": float(P[i]), "recall": float(R[i]), "f1": float(F[i])}
+
+
 @torch.no_grad()
-def quick_val_iou(model, loader: DataLoader, recipe: base.Recipe, device: torch.device) -> dict[str, float]:
-    """Pooled val IoU / F1 at threshold 0.5 over the scored pixels, for early stopping."""
+def val_tol_f1(model, loader: DataLoader, tiles: list[Tile], recipe: base.Recipe,
+               device: torch.device) -> dict[str, dict[str, float]]:
+    """Per-epoch val score: tolerance F1 (VAL_TOLERANCE px, ignore pixels excluded), best of VAL_THRESHOLDS, for each
+    source and for "ALL" (all val tiles pooled; this one picks the best epoch)."""
     model.eval()
-    tp = fp = fn = 0.0
+    acc: dict[str, np.ndarray] = defaultdict(lambda: np.zeros((len(VAL_THRESHOLDS), 4)))
     for batch in loader:
-        pred = base.predict_probability(model, batch["image"].to(device, non_blocking=True), recipe, recipe.amp) >= 0.5
-        label = batch["label"].to(device).unsqueeze(1)
-        crack = label == 1
-        tp += float((pred & crack).sum())
-        fp += float((pred & (label == 0)).sum())
-        fn += float((~pred & crack).sum())
-    return scores(tp, fp, fn)
+        prob = base.predict_probability(model, batch["image"].to(device, non_blocking=True), recipe, recipe.amp)
+        prob = prob.float().squeeze(1).cpu().numpy()
+        label = batch["label"].numpy()
+        for p, lab, index in zip(prob, label, batch["index"]):
+            gt, ign = (lab == 1).astype(np.uint8), (lab == 2).astype(np.uint8)
+            counts = np.array([tol_f1(p, gt, ign, t) for t in VAL_THRESHOLDS], dtype=np.float64)
+            acc[tiles[index].source] += counts
+            acc["ALL"] += counts
+    return {src: best_of(a) for src, a in sorted(acc.items())}
+
+
+def report(val: dict[str, dict[str, float]]) -> None:
+    for src, m in val.items():
+        print(f"    {src:8s} best thr {m['threshold']:.1f}  P {m['precision']:.3f}  R {m['recall']:.3f}  "
+              f"F1 {m['f1']:.3f}", flush=True)
 
 
 @torch.no_grad()
@@ -382,7 +421,7 @@ def train(args: argparse.Namespace) -> int:
     scheduler = base.make_scheduler(optimizer, recipe)
     scaler = base.grad_scaler(device, recipe.amp)
     ema = base.EMA(model, recipe.ema_decay)
-    state = {"epoch": 0, "best_iou": -1.0, "best_epoch": 0, "bad_epochs": 0}
+    state = {"epoch": 0, "best_f1": -1.0, "best_epoch": 0, "bad_epochs": 0}
     if resume:
         checkpoint = torch.load(last_path, map_location=device, weights_only=False)
         model.load_state_dict(checkpoint["model"])
@@ -392,8 +431,10 @@ def train(args: argparse.Namespace) -> int:
         scheduler.load_state_dict(checkpoint["scheduler"])
         scaler.load_state_dict(checkpoint["scaler"])
         state = checkpoint["state"]
+        if "best_f1" not in state:
+            raise SystemExit(f"{last_path} was saved with the old val metric (IoU at 0.5): delete {out} and start again")
         torch.set_rng_state(checkpoint["torch_rng"])
-        print(f"[resume] from epoch {state['epoch']} (best val IoU {state['best_iou']:.4f} at epoch {state['best_epoch']})")
+        print(f"[resume] from epoch {state['epoch']} (best val tol-F1 {state['best_f1']:.4f} at epoch {state['best_epoch']})")
 
     generator = torch.Generator()
     generator.manual_seed(args.seed)
@@ -439,15 +480,16 @@ def train(args: argparse.Namespace) -> int:
             ema.update(model)
             total_loss += float(loss.detach())
             batches += 1
-        val = quick_val_iou(ema.module, val_loader, recipe, device)
+        val = val_tol_f1(ema.module, val_loader, splits["val"], recipe, device)
+        best = val["ALL"]
         lr = optimizer.param_groups[0]["lr"]
         scheduler.step()
         state["epoch"] = epoch + 1
-        improved = val["iou"] > state["best_iou"]
+        improved = best["f1"] > state["best_f1"]
         if improved:
-            state.update(best_iou=val["iou"], best_epoch=epoch + 1, bad_epochs=0)
+            state.update(best_f1=best["f1"], best_epoch=epoch + 1, bad_epochs=0)
             base.atomic_save({"model": ema.module.state_dict(), "recipe": asdict(recipe), "settings": settings,
-                              "epoch": epoch + 1, "val_iou_at_0.5": val["iou"], "threshold": None,
+                              "epoch": epoch + 1, "val_tol_f1": best["f1"], "val_tol_f1_threshold": best["threshold"], "threshold": None,
                               "arch": "deepcrack_vgg16bn", "data": "combined_v1"}, best_path)
         else:
             state["bad_epochs"] += 1
@@ -455,16 +497,19 @@ def train(args: argparse.Namespace) -> int:
         with history_path.open("a", newline="", encoding="utf-8") as handle:
             writer = csv.writer(handle)
             if handle.tell() == 0:
-                writer.writerow(["epoch", "lr", "train_loss", "val_iou", "val_f1", "val_precision", "val_recall", "seconds"])
-            writer.writerow([epoch + 1, f"{lr:.3e}", round(total_loss / max(1, batches), 5), round(val["iou"], 5),
-                             round(val["f1"], 5), round(val["precision"], 5), round(val["recall"], 5), round(seconds, 1)])
+                writer.writerow(["epoch", "lr", "train_loss", "val_f1", "val_threshold", "val_precision", "val_recall"]
+                                + [f"f1_{src}" for src in val if src != "ALL"] + ["seconds"])
+            writer.writerow([epoch + 1, f"{lr:.3e}", round(total_loss / max(1, batches), 5), round(best["f1"], 5),
+                             best["threshold"], round(best["precision"], 5), round(best["recall"], 5)]
+                            + [round(m["f1"], 5) for src, m in val.items() if src != "ALL"] + [round(seconds, 1)])
         base.atomic_save({"model": model.state_dict(), "ema": ema.module.state_dict(), "ema_updates": ema.updates,
                           "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
                           "scaler": scaler.state_dict(), "state": state, "torch_rng": torch.get_rng_state()}, last_path)
         print(f"epoch {epoch + 1:3d}/{recipe.epochs} | lr {lr:.2e} | loss {total_loss / max(1, batches):.4f} | "
-              f"val IoU {val['iou']:.4f} F1 {val['f1']:.4f}{' *' if improved else ''} | {seconds:.0f}s", flush=True)
+              f"val tol-F1 {best['f1']:.4f} @ {best['threshold']:.1f}{' *' if improved else ''} | {seconds:.0f}s", flush=True)
+        report(val)
         if state["bad_epochs"] >= recipe.patience and state["epoch"] >= recipe.min_epochs:
-            print(f"[early stop] no val IoU gain for {recipe.patience} epochs")
+            print(f"[early stop] no val tol-F1 gain for {recipe.patience} epochs")
             break
 
     # Threshold on val (best pooled F1) with the best checkpoint; then the test split once, at that threshold.
@@ -484,7 +529,7 @@ def train(args: argparse.Namespace) -> int:
         (out / "test_metrics.json").write_text(json.dumps({**summary, **test_result}, indent=2), encoding="utf-8")
         write_group_csv(test_result, out / "test_per_source.csv")
         print_groups("test", test_result, recipe.tolerance_px)
-    (out / "FINISHED").write_text(json.dumps({**summary, "best_val_iou_at_0.5": state["best_iou"]}, indent=2),
+    (out / "FINISHED").write_text(json.dumps({**summary, "best_val_tol_f1": state["best_f1"]}, indent=2),
                                   encoding="utf-8")
     print(f"[done] best epoch {state['best_epoch']} | {best_path}")
     return 0
