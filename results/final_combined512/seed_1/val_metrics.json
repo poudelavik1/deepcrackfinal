@@ -1,0 +1,56 @@
+{
+  "best_epoch": 46,
+  "epochs_run": 66,
+  "seed": 1,
+  "recipe": {
+    "name": "combined512",
+    "optimizer": "adamax",
+    "lr": 0.0003,
+    "weight_decay": 0.0001,
+    "epochs": 80,
+    "batch_size": 16,
+    "warmup_epochs": 2,
+    "min_lr_ratio": 0.01,
+    "grad_clip": 1.0,
+    "ema_decay": 0.999,
+    "patience": 20,
+    "min_epochs": 30,
+    "amp": true,
+    "crop_size": 256,
+    "flip": true,
+    "rotate90": true,
+    "affine_p": 0.3,
+    "affine_scale": [
+      0.9,
+      1.1
+    ],
+    "affine_rotate": [
+      -15.0,
+      15.0
+    ],
+    "brightness_contrast_p": 0.5,
+    "brightness_limit": 0.15,
+    "contrast_limit": 0.15,
+    "hsv_p": 0.3,
+    "blur_noise_p": 0.15,
+    "eval_max_side": 1024,
+    "eval_window": 512,
+    "eval_stride": 448,
+    "tolerance_px": 2
+  },
+  "device": "NVIDIA RTX A6000",
+  "threshold": 0.5411764705882353,
+  "threshold_index": 138,
+  "threshold_source": "best pooled F1 on this split",
+  "n_tiles": 986,
+  "metrics": {
+    "iou": 0.4716666781969323,
+    "f1": 0.6409966131390736,
+    "precision": 0.6953348458230387,
+    "recall": 0.5945355301510721,
+    "tol_f1_2px": 0.7189816942207803,
+    "tol_precision_2px": 0.804962819350136,
+    "tol_recall_2px": 0.6495958979542948,
+    "average_precision": 0.645943943383965
+  }
+}

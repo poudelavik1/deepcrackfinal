@@ -39,6 +39,26 @@ Adamax beats the benchmark recipe on every seed (val +0.0060, per-tile Wilcoxon 
 the seed noise, so the benchmark augmentation stays. `python train_deepcrack.py recipe` checks
 all 54 settings against [`results/ablation_c512/FINAL.yaml`](results/ablation_c512/FINAL.yaml).
 
+**Final model** (this script, default recipe, combined 512 split, seeds 0 1 2, job 23293 on an
+RTX 4090, about 44 min per seed; per-seed metrics and histories in
+[`results/final_combined512/`](results/final_combined512)):
+
+| Split | IoU | F1 | Precision | Recall | F1 @ 2 px | AP |
+|---|---|---|---|---|---|---|
+| val | 0.4727 ± 0.0015 | 0.6420 | 0.6985 | 0.5939 | 0.7199 | 0.6465 |
+| **test** | **0.3872 ± 0.0006** | **0.5582** | 0.5981 | 0.5234 | 0.6564 | 0.5305 |
+
+| Seed | Best epoch | Threshold | Val IoU | Test IoU |
+|---|---|---|---|---|
+| 0 | 48 | 0.545 | 0.4721 | 0.3878 |
+| 1 | 46 | 0.541 | 0.4717 | 0.3872 |
+| **2 (kept: best val IoU)** | 49 | 0.549 | **0.4745** | 0.3866 |
+
+This reproduces the ablation's Adamax runs (val 0.4732 ± 0.0010, test 0.3879 ± 0.0012) within seed
+noise. The weights (`best.pt`) are not in the repository: on the server in
+`~/deepcrack_final/combined512/seed_2/best.pt`, and on the laptop under
+`baseline selection/runs/final_combined512_20261216/`.
+
 ## Quick start
 
 ```bash
