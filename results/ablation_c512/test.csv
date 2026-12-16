@@ -1,0 +1,3 @@
+﻿variant,n_seeds,test_iou,test_iou_std,test_f1,tol_f1_2,test_precision,test_recall,test_ap
+opt_adamax_lr3e-4,3,0.3879,0.0012,0.5589,0.6574,0.599,0.5239,0.531
+ref,3,0.3836,0.001,0.5545,0.6526,0.5932,0.5206,0.5274

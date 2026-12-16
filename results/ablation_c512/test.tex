@@ -1,0 +1,12 @@
+\begin{table}
+\caption{deepcrack: final recipe and reference on the test set over seeds [0, 1, 2] (threshold chosen on val)}
+\label{tab:ablation_deepcrack_test}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+variant & n\_seeds & test\_iou & test\_iou\_std & test\_f1 & tol\_f1\_2 & test\_precision & test\_recall & test\_ap \\
+\midrule
+opt\_adamax\_lr3e-4 & 3 & 0.3879 & 0.0012 & 0.5589 & 0.6574 & 0.5990 & 0.5239 & 0.5310 \\
+ref & 3 & 0.3836 & 0.0010 & 0.5545 & 0.6526 & 0.5932 & 0.5206 & 0.5274 \\
+\bottomrule
+\end{tabular}
+\end{table}

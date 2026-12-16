@@ -1,0 +1,25 @@
+﻿variant,factor,change,val_iou,delta_iou,val_f1,val_precision,val_recall,verdict
+aug_affine_strong,affine,"Affine stronger (p 0.5, scale 0.75-1.33, rotation 45 deg)",0.4699,0.0026,0.6393,0.6971,0.5904,within noise
+aug_gray,gray,+ grayscale (p 0.2),0.4698,0.0025,0.6392,0.6981,0.5896,within noise
+aug_jpeg,jpeg,+ JPEG compression q 50-95 (p 0.3),0.4697,0.0025,0.6392,0.6928,0.5933,within noise
+aug_perspective,perspective,+ perspective (p 0.25),0.4695,0.0023,0.639,0.6957,0.5908,within noise
+aug_brightness_strong,brightness_contrast,Brightness/contrast stronger (limits 0.3),0.4694,0.0022,0.6389,0.7021,0.5862,within noise
+aug_no_flip,flip,- horizontal/vertical flips,0.469,0.0018,0.6385,0.6922,0.5926,within noise
+aug_no_blur_noise,blur_noise,- Gaussian blur/noise,0.4688,0.0016,0.6383,0.6962,0.5894,within noise
+aug_elastic,elastic,+ elastic deformation (p 0.25),0.4686,0.0014,0.6382,0.693,0.5914,within noise
+aug_iso_noise,iso_noise,+ ISO sensor noise (p 0.2),0.4683,0.0011,0.6379,0.697,0.5881,within noise
+aug_dropout,dropout,"+ coarse dropout, mask cleared (p 0.3)",0.4683,0.0011,0.6379,0.6957,0.5889,within noise
+aug_shadow,shadow,+ random shadow (p 0.25),0.468,0.0007,0.6376,0.6961,0.5881,within noise
+aug_no_hsv,hsv,- hue/saturation/value,0.4679,0.0006,0.6375,0.6952,0.5886,within noise
+aug_gamma,gamma,+ random gamma (p 0.3),0.4677,0.0005,0.6373,0.6942,0.5891,within noise
+aug_grid_distortion,grid_distortion,+ grid distortion (p 0.25),0.4673,0.0001,0.637,0.6899,0.5916,within noise
+aug_motion_blur,motion_blur,+ motion blur (p 0.2),0.4673,0.0001,0.637,0.6912,0.5906,within noise
+aug_sharpen,sharpen,+ sharpen (p 0.2),0.4671,-0.0001,0.6368,0.6939,0.5884,within noise
+aug_clahe,clahe,+ CLAHE (p 0.25),0.4671,-0.0001,0.6368,0.6915,0.5901,within noise
+aug_no_affine,affine,"- affine (scale 0.9-1.1, rotation 15 deg)",0.4653,-0.0019,0.6351,0.6919,0.5869,within noise
+aug_downscale,downscale,+ downscale 0.5-0.9 (p 0.2),0.4652,-0.002,0.635,0.6907,0.5876,within noise
+aug_cutmix,cutmix,+ CutMix within the batch (p 0.5),0.4641,-0.0031,0.634,0.6941,0.5834,worse
+aug_random_crop,crop,Uniform random crop instead of crack-biased crop,0.4639,-0.0033,0.6338,0.6929,0.5839,worse
+aug_no_brightness,brightness_contrast,- brightness/contrast,0.4638,-0.0034,0.6337,0.6932,0.5836,worse
+aug_no_rotate90,rotate90,- 90-degree rotations,0.4636,-0.0036,0.6335,0.6938,0.5828,worse
+aug_none,none,No augmentation (crack-biased crop only),0.4521,-0.0151,0.6227,0.687,0.5695,worse

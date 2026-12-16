@@ -1,0 +1,13 @@
+\begin{table}
+\caption{deepcrack: final candidates over seeds [0, 1, 2] (val)}
+\label{tab:ablation_deepcrack_final}
+\begin{tabular}{lrlrrrrr}
+\toprule
+variant & n\_seeds & val\_iou & delta\_iou & val\_f1 & tol\_f1\_2 & val\_precision & val\_recall \\
+\midrule
+opt\_adamax\_lr3e-4 & 3 & 0.4732 $\pm$ 0.0010 & 0.0060 & 0.6424 & 0.7207 & 0.6987 & 0.5946 \\
+opt\_adamw\_lr1e-4 & 3 & 0.4699 $\pm$ 0.0011 & 0.0027 & 0.6394 & 0.7176 & 0.6946 & 0.5924 \\
+ref & 3 & 0.4672 $\pm$ 0.0010 & 0.0000 & 0.6369 & 0.7148 & 0.6955 & 0.5873 \\
+\bottomrule
+\end{tabular}
+\end{table}

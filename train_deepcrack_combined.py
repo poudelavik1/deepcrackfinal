@@ -646,14 +646,15 @@ def main() -> int:
     p.add_argument("--out", required=True, help="run folder")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--recipe", choices=sorted(RECIPES), default="tuned",
-                   help="tuned = the ablation winner (default); benchmark = the reference recipe")
+                   help="tuned = the 13 Nov ablation winner, RAdam 1e-4 (default here, as in the combined_v1 runs); "
+                        "combined512 = the combined 512 ablation winner, Adamax 3e-4; benchmark = the reference recipe")
     p.add_argument("--sampling", choices=("balanced", "uniform"), default="balanced",
                    help="balanced: own and public 50 %% of the draws each (manifest weights); uniform: plain shuffling")
     p.add_argument("--no-ignore", action="store_true", help="train on the ignored pixels as background (as in the ablation)")
     p.add_argument("--epochs", type=int)
     p.add_argument("--batch-size", type=int)
     p.add_argument("--lr", type=float)
-    p.add_argument("--optimizer", choices=("radam", "adamw", "adam", "sgd"))
+    p.add_argument("--optimizer", choices=base.OPTIMIZERS)
     p.add_argument("--crop-size", type=int)
     p.add_argument("--no-amp", action="store_true")
     p.add_argument("--no-pretrained", action="store_true", help="random init (no ImageNet download; tests only)")
@@ -680,7 +681,7 @@ def main() -> int:
 
     p = commands.add_parser("recipe", help="show the recipe and check it against the ablation's FINAL.yaml")
     p.add_argument("--recipe", choices=sorted(RECIPES), default="tuned")
-    p.add_argument("--final", default=str(base.ABLATION_FINAL), help="FINAL.yaml of the ablation")
+    p.add_argument("--final", help="FINAL.yaml to compare with (default: the recipe's own, under results/)")
     p.set_defaults(handler=base.check_recipe)
 
     args = parser.parse_args()

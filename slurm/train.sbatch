@@ -3,7 +3,9 @@
 #     DATA=~/new_dataset OUT=~/deepcrack_runs/new_s0 SEED=0 sbatch slurm/train.sbatch
 # Seeds 0 1 2 as one array (seed = task id, run in OUT/seed_<n>; each task updates OUT/summary.*):
 #     DATA=~/new_dataset OUT=~/deepcrack_runs/new sbatch --array=0-2 slurm/train.sbatch
-# Optional: ENV_DIR (conda env, default ~/.conda/envs/swinunet), EXTRA_ARGS (e.g. "--recipe benchmark").
+# Recipe: the default is combined512 (Adamax lr 3e-4, the combined 512 ablation winner);
+# EXTRA_ARGS="--recipe tuned" gives the earlier RAdam 1e-4 recipe, "--recipe benchmark" the reference.
+# Optional: ENV_DIR (conda env, default ~/.conda/envs/swinunet), EXTRA_ARGS.
 # Resubmitting the same command after a time-out resumes the run from last.pt.
 #SBATCH --job-name=deepcrack
 #SBATCH --partition=ASL-gpu

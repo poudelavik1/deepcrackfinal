@@ -7,6 +7,37 @@ validation set, scores the test set once, and predicts crack masks for new photo
 The training recipe is the outcome of the DeepCrack ablation in the thesis benchmark
 (baseline-selection repository, `configs/ablation/deepcrack.yaml`): 9 optimizers on a
 learning-rate grid and 24 augmentation changes, each compared with the benchmark recipe.
+The ablation was run twice; the default recipe is the winner of the second run, on the combined
+512 dataset (`--recipe combined512`, Adamax lr 3e-4). The first run's winner (13 Nov 2026 split,
+RAdam lr 1e-4) is `--recipe tuned`.
+
+## Default recipe: combined 512 dataset (Adamax, lr 3e-4)
+
+| Setting | Value |
+|---|---|
+| Architecture | DeepCrack on VGG-16-BN (ImageNet weights; 5 stages, 64/128/256/512/512 channels). A 1×1 side output per stage, upsampled to full size; the five fused by a 1×1 conv into 1 channel. Only the fused output is in the loss. 14.7 M parameters |
+| Data | combined 512 (public + own 512 px tiles), grouped split 8,237 / 986 / 985. Training on 256×256 crack-biased crops; val and test on whole tiles, 512 px window, stride 448 |
+| Optimizer | **Adamax, lr 3e-4**, weight decay 1e-4 |
+| Schedule | 2 warm-up epochs, then cosine decay to 1 % of lr |
+| Loss | BCE + Dice, 1:1 |
+| Batch, length | 16; 30 to 80 epochs, early stop after 20 epochs without gain |
+| Stability | mixed precision, gradient clipping 1.0, EMA 0.999 |
+| Augmentation | flips, 90° rotations, mild affine (±15°, scale 0.9–1.1), brightness/contrast and HSV shifts, occasional blur or noise |
+| Threshold | best pooled F1 on val (about 0.53), then applied to test |
+
+Results, seeds 0 1 2 on an RTX 4090 ([`results/ablation_c512/`](results/ablation_c512), full
+report in [`report.txt`](results/ablation_c512/report.txt)):
+
+| Recipe | Val IoU | Test IoU | Test F1 |
+|---|---|---|---|
+| **Adamax lr 3e-4 (default)** | **0.4732 ± 0.0010** | **0.3879 ± 0.0012** | 0.5589 |
+| AdamW lr 1e-4 (control) | 0.4699 ± 0.0011 | | |
+| Benchmark: AdamW lr 3e-4 | 0.4672 ± 0.0010 | 0.3836 ± 0.0010 | 0.5545 |
+
+Adamax beats the benchmark recipe on every seed (val +0.0060, per-tile Wilcoxon p = 3e-9; test
++0.0042, per-tile p = 0.42, so not significant on test). None of the 24 augmentation changes beat
+the seed noise, so the benchmark augmentation stays. `python train_deepcrack.py recipe` checks
+all 54 settings against [`results/ablation_c512/FINAL.yaml`](results/ablation_c512/FINAL.yaml).
 
 ## Quick start
 
@@ -37,7 +68,7 @@ When the split is made here, tiles named `<photo>_r0003_c0012` are grouped by `<
 tiles of one photo never end up in two splits (otherwise neighbouring tiles leak into the test
 set). The split is saved as `split.json` in the run folder and reused on every rerun.
 
-## The recipe, and the evidence for each choice
+## The earlier recipe (`--recipe tuned`), and the evidence for each choice
 
 The ablation ran in three stages on the 13 Nov 2026 split (13.6k training tiles), always against
 the benchmark recipe (reference: val IoU 0.5520 ± 0.0021 over seeds 0 1 2). Values are pooled val IoU
@@ -132,8 +163,9 @@ tiles.
 
 ## Same recipe as the ablation
 
-`python train_deepcrack.py recipe` compares every setting of the ablation's winner
-([`results/ablation/FINAL.yaml`](results/ablation/FINAL.yaml)) with this script: 26 are fields of the
+`python train_deepcrack.py recipe [--recipe combined512|tuned]` compares every setting of that
+ablation's winner ([`results/ablation_c512/FINAL.yaml`](results/ablation_c512/FINAL.yaml) or
+[`results/ablation/FINAL.yaml`](results/ablation/FINAL.yaml)) with this script: 26 are fields of the
 recipe (optimizer, schedule, EMA, crop, each augmentation and its strength, evaluation window), and
 28 are fixed in the code (model, loss, crack-biased crop, no deep supervision or TTA, and the 14
 extra augmentations of the ablation switched off). **All 54 match**; the command exits with an
@@ -147,12 +179,12 @@ the same small way (cuDNN), so seeds then differ by about ±0.002 val IoU.
 ## Commands
 
 ```bash
-python train_deepcrack.py train    --data DATA --out RUN [--seed 0] [--recipe tuned|benchmark]
-                                   [--epochs 80] [--batch-size 16] [--lr 1e-4] [--optimizer radam] [--crop-size 256]
+python train_deepcrack.py train    --data DATA --out RUN [--seed 0] [--recipe combined512|tuned|benchmark]
+                                   [--epochs 80] [--batch-size 16] [--lr 3e-4] [--optimizer adamax] [--crop-size 256]
 python train_deepcrack.py evaluate --checkpoint RUN/best.pt --data DATA --split test [--threshold T] [--save m.json]
 python train_deepcrack.py predict  --checkpoint RUN/best.pt --images FOLDER_OR_IMAGE --out OUT [--overlay]
 python train_deepcrack.py summarize RUNS        # RUNS/seed_0, seed_1, ...: mean ± std, and the run to keep
-python train_deepcrack.py recipe [--recipe tuned|benchmark]   # the recipe vs the ablation's FINAL.yaml
+python train_deepcrack.py recipe [--recipe combined512|tuned]   # the recipe vs its ablation's FINAL.yaml
 ```
 
 - A run folder that has `FINISHED` is skipped (`--force` retrains it); an interrupted run resumes
@@ -223,6 +255,8 @@ A seed takes about as long as the ablation runs (13.6k tiles: 1.3 h on an RTX A6
 git clone https://github.com/poudelavik1/deepcrackfinal.git ~/deepcrackfinal && cd ~/deepcrackfinal
 DATA=~/new_dataset OUT=~/deepcrack_runs/new_s0 SEED=0 sbatch slurm/train.sbatch    # one seed
 DATA=~/new_dataset OUT=~/deepcrack_runs/new sbatch --array=0-2 slurm/train.sbatch    # seeds 0 1 2
+# the combined 512 final model (default recipe, Adamax 3e-4), seeds 0 1 2:
+DATA=~/dataset_combined512/combined512_split OUT=~/deepcrack_final/combined512 sbatch --array=0-2 slurm/train.sbatch
 DATA=~/new_dataset RUNS=~/deepcrack_runs/new sbatch slurm/evaluate.sbatch            # test set again, every seed
 ```
 

@@ -12,8 +12,27 @@ Dataset (DATA), either layout works (image and mask files are paired by name; ma
     DATA/train/images  DATA/train/masks  DATA/val/...  [DATA/test/...]       ready-made split, or
     DATA/images        DATA/masks                                            split 80/10/10 here, by source image
 
-The training recipe is the result of the DeepCrack ablation in the thesis benchmark (13 Nov 2026 split;
-pooled val IoU at the val-chosen threshold; reference = benchmark recipe, 0.5520 +- 0.0021 over seeds 0 1 2):
+Default recipe "combined512" = winner of the DeepCrack ablation rerun on the combined 512 dataset (public + own
+512 px tiles, grouped split 8,237 / 986 / 985; pooled val IoU at the val-chosen threshold, seeds 0 1 2):
+
+  model         DeepCrack: VGG-16-BN encoder (ImageNet weights, stages of 64/128/256/512/512 channels), a 1x1 side
+                output per stage upsampled to full size, fused by a 1x1 conv into 1 channel; only the fused output
+                is in the loss. 14.7 M parameters
+  optimizer     Adamax, lr 3e-4, weight decay 1e-4        val IoU 0.4732 +- 0.0010 vs benchmark (AdamW 3e-4)
+                                                            0.4672 +- 0.0010 (+0.0060, every seed; Wilcoxon per tile
+                                                            p = 3e-9). AdamW 1e-4 (control): 0.4699 +- 0.0011
+  schedule      2 warm-up epochs, cosine to 1 % of lr, 30-80 epochs, early stop after 20 epochs without gain
+  batch         16 crack-biased 256 x 256 crops; val/test on whole tiles, 512 px window, stride 448
+  augmentation  benchmark augmentation unchanged (no change of the 24 tested beat the seed noise): flips, 90-degree
+                rotations, affine p 0.3 (+-15 deg, scale 0.9-1.1), brightness/contrast, HSV (p 0.3), blur/noise
+  loss          BCE + soft Dice, 1:1
+  stability     mixed precision, gradient clipping 1.0, EMA 0.999 (validated and saved)
+  threshold     best pooled F1 on val (about 0.53), stored in best.pt, used for test and predictions
+  result        test (once): IoU 0.3879 +- 0.0012, F1 0.5589 vs benchmark 0.3836 +- 0.0010 (+0.0042, every seed;
+                per-tile Wilcoxon p = 0.42, not significant on test)
+
+`--recipe tuned` is the earlier winner, on the 13 Nov 2026 split (pooled val IoU at the val-chosen threshold;
+reference = benchmark recipe, 0.5520 +- 0.0021 over seeds 0 1 2):
 
   model         DeepCrack (Liu et al. 2019): VGG-16-BN encoder (ImageNet weights), 5 side outputs fused by 1x1 conv
   optimizer     RAdam, lr 1e-4, weight decay 1e-4         final, seeds 0 1 2: 0.5540 +- 0.0027 (+0.0020, better on every
@@ -30,7 +49,7 @@ pooled val IoU at the val-chosen threshold; reference = benchmark recipe, 0.5520
   stability     EMA of the weights (0.999, validated and saved), mixed precision, gradient clipping 1.0
   threshold     chosen on val (best pooled F1), stored in best.pt, used for test and predictions
 
-`--recipe benchmark` gives the reference recipe (AdamW 3e-4). Ablation test set (once): final 0.5455 +- 0.0098 vs
+`--recipe benchmark` gives the reference recipe (AdamW 3e-4). Ablation test set (13 Nov split) (once): final 0.5455 +- 0.0098 vs
 benchmark 0.5360 +- 0.0085 IoU (+0.0095, every seed). Final model on the 16 Nov 2026 split, seeds 0 1 2: test IoU
 0.5733 +- 0.0013, F1 0.7288 (results/ has every table, the recipe as JSON and the per-seed metrics).
 
@@ -77,12 +96,13 @@ LEVELS = 256   # probabilities are scored as 8-bit values; threshold k means pro
 # =========================================================================== #
 @dataclass(frozen=True)
 class Recipe:
-    """Every setting of a training run. "tuned" is the winner of the DeepCrack ablation (FINAL.yaml of the
-    ablation, in results/ablation/): `python train_deepcrack.py recipe` checks it setting by setting."""
-    name: str = "tuned"
-    # optimization (ablation result: RAdam at lr 1e-4; the rest is the benchmark protocol)
-    optimizer: str = "radam"          # radam | adamw | adam | sgd
-    lr: float = 1e-4
+    """Every setting of a training run. The defaults are "combined512", the winner of the DeepCrack ablation on
+    the combined 512 dataset (results/ablation_c512/FINAL.yaml); "tuned" is the winner on the 13 Nov 2026 split
+    (results/ablation/FINAL.yaml). `python train_deepcrack.py recipe` checks a recipe setting by setting."""
+    name: str = "combined512"
+    # optimization (ablation result: Adamax at lr 3e-4; the rest is the benchmark protocol)
+    optimizer: str = "adamax"         # adamax | radam | adamw | adam | sgd
+    lr: float = 3e-4
     weight_decay: float = 1e-4
     epochs: int = 80
     batch_size: int = 16
@@ -103,7 +123,7 @@ class Recipe:
     brightness_contrast_p: float = 0.5
     brightness_limit: float = 0.15
     contrast_limit: float = 0.15
-    hsv_p: float = 0.3                # hue/saturation/value jitter (0 helps alone, not with lr 1e-4)
+    hsv_p: float = 0.3                # hue/saturation/value jitter (removing it was within noise in both ablations)
     blur_noise_p: float = 0.15        # Gaussian blur 3x3 or Gaussian noise
     # evaluation
     eval_max_side: int = 1024         # larger images are predicted with a sliding window
@@ -113,9 +133,12 @@ class Recipe:
 
 
 RECIPES = {
-    "tuned": Recipe(),
+    "combined512": Recipe(),                                        # default: Adamax 3e-4 (combined 512 ablation)
+    "tuned": Recipe(name="tuned", optimizer="radam", lr=1e-4),      # RAdam 1e-4 (13 Nov 2026 ablation)
     "benchmark": Recipe(name="benchmark", optimizer="adamw", lr=3e-4),
 }
+DEFAULT_RECIPE = "combined512"
+OPTIMIZERS = ("adamax", "radam", "adamw", "adam", "sgd")
 
 
 # =========================================================================== #
@@ -408,6 +431,8 @@ def bce_dice(logits: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
 
 def make_optimizer(model: nn.Module, recipe: Recipe) -> torch.optim.Optimizer:
     params, name = model.parameters(), recipe.optimizer.lower()
+    if name == "adamax":   # weight decay as an L2 term in the gradient (torch's Adamax, as in the ablation)
+        return torch.optim.Adamax(params, lr=recipe.lr, weight_decay=recipe.weight_decay)
     if name == "radam":
         return torch.optim.RAdam(params, lr=recipe.lr, weight_decay=recipe.weight_decay)
     if name == "adamw":
@@ -416,7 +441,7 @@ def make_optimizer(model: nn.Module, recipe: Recipe) -> torch.optim.Optimizer:
         return torch.optim.Adam(params, lr=recipe.lr, weight_decay=recipe.weight_decay)
     if name == "sgd":
         return torch.optim.SGD(params, lr=recipe.lr, momentum=0.9, nesterov=True, weight_decay=recipe.weight_decay)
-    raise SystemExit(f"Unknown optimizer {recipe.optimizer} (radam | adamw | adam | sgd)")
+    raise SystemExit(f"Unknown optimizer {recipe.optimizer} ({' | '.join(OPTIMIZERS)})")
 
 
 def make_scheduler(optimizer: torch.optim.Optimizer, recipe: Recipe):
@@ -881,7 +906,11 @@ def predict(args: argparse.Namespace) -> int:
 # =========================================================================== #
 # The recipe against the ablation result
 # =========================================================================== #
-ABLATION_FINAL = Path(__file__).resolve().parent / "results" / "ablation" / "FINAL.yaml"
+RESULTS = Path(__file__).resolve().parent / "results"
+ABLATION_FINALS = {   # recipe -> FINAL.yaml of the ablation it comes from
+    "combined512": RESULTS / "ablation_c512" / "FINAL.yaml",
+    "tuned": RESULTS / "ablation" / "FINAL.yaml",
+}
 # FINAL.yaml key (benchmark config) -> Recipe field
 RECIPE_KEYS = {
     "train.optimizer": "optimizer", "train.lr": "lr", "train.weight_decay": "weight_decay", "train.epochs": "epochs",
@@ -920,7 +949,9 @@ def check_recipe(args: argparse.Namespace) -> int:
     import yaml
 
     recipe = RECIPES[args.recipe]
-    path = Path(args.final)
+    if not args.final and args.recipe not in ABLATION_FINALS:
+        raise SystemExit(f"recipe '{args.recipe}' is not an ablation result; pass --final FINAL.yaml to compare")
+    path = Path(args.final or ABLATION_FINALS[args.recipe])
     if not path.exists():
         raise SystemExit(f"{path} not found (the ablation's FINAL.yaml)")
     final = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -1018,11 +1049,11 @@ def main() -> int:
     p.add_argument("--data", required=True, help="dataset folder (see the top of this file)")
     p.add_argument("--out", required=True, help="run folder")
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--recipe", choices=sorted(RECIPES), default="tuned")
+    p.add_argument("--recipe", choices=sorted(RECIPES), default=DEFAULT_RECIPE)
     p.add_argument("--epochs", type=int)
     p.add_argument("--batch-size", type=int)
     p.add_argument("--lr", type=float)
-    p.add_argument("--optimizer", choices=("radam", "adamw", "adam", "sgd"))
+    p.add_argument("--optimizer", choices=OPTIMIZERS)
     p.add_argument("--crop-size", type=int)
     p.add_argument("--no-amp", action="store_true")
     p.add_argument("--no-pretrained", action="store_true", help="random init (no ImageNet download)")
@@ -1057,8 +1088,8 @@ def main() -> int:
     p.set_defaults(handler=predict)
 
     p = commands.add_parser("recipe", help="show a recipe and check it against the ablation's FINAL.yaml")
-    p.add_argument("--recipe", choices=sorted(RECIPES), default="tuned")
-    p.add_argument("--final", default=str(ABLATION_FINAL), help="FINAL.yaml of the ablation (default: results/ablation/)")
+    p.add_argument("--recipe", choices=sorted(RECIPES), default=DEFAULT_RECIPE)
+    p.add_argument("--final", help="FINAL.yaml to compare with (default: the recipe's own, under results/)")
     p.set_defaults(handler=check_recipe)
 
     p = commands.add_parser("summarize", help="mean +- std over the seeds (run folders) in a folder, and the run to keep")

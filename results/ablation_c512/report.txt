@@ -1,0 +1,72 @@
+Ablation of deepcrack (deepcrack.yaml) - validation only, protocol 'ablation_deepcrack'
+Metric: pooled val IoU at the threshold with the best pooled F1 on val.
+
+Reference (benchmark protocol): 0.4672 ± 0.0010 (3 seeds). Margin for a positive change: 0.0030.
+Stage 1: 56/56 runs done.
+
+Optimizers (seed 0, delta vs reference mean):
+  AdamW            lr 3e-5: 0.4603 (-0.0069) | lr 1e-4: 0.4701 (+0.0029) | lr 3e-4: 0.4672 (+0.0000) | lr 1e-3: 0.4575 (-0.0097)
+  Adam             lr 1e-4: 0.4695 (+0.0023) | lr 3e-4: 0.4596 (-0.0076) | lr 1e-3: 0.4466 (-0.0206)
+  NAdam            lr 1e-4: 0.4711 (+0.0039) | lr 3e-4: 0.4610 (-0.0063) | lr 1e-3: 0.4467 (-0.0205)
+  RAdam            lr 3e-5: 0.4629 (-0.0043) | lr 1e-4: 0.4671 (-0.0001) | lr 3e-4: 0.4591 (-0.0081) | lr 1e-3: 0.4468 (-0.0204)
+  Adamax           lr 1e-4: 0.4622 (-0.0050) | lr 3e-4: 0.4722 (+0.0049) | lr 1e-3: 0.4669 (-0.0003) | lr 3e-3: 0.4516 (-0.0156)
+  RMSprop          lr 3e-5: 0.4650 (-0.0023) | lr 1e-4: 0.4691 (+0.0019) | lr 3e-4: 0.4613 (-0.0059)
+  Adagrad          lr 3e-3: 0.4689 (+0.0017) | lr 1e-2: 0.4557 (-0.0115) | lr 3e-2: 0.4424 (-0.0249)
+  SGD (Nesterov)   lr 3e-3: 0.4574 (-0.0098) | lr 1e-2: 0.4699 (+0.0027) | lr 3e-2: 0.4707 (+0.0035)
+  Lion             lr 3e-5: 0.4639 (-0.0033) | lr 1e-4: 0.4579 (-0.0093) | lr 3e-4: 0.4544 (-0.0128)
+  -> Adamax, lr 3e-4 (+0.0049 over the reference)
+  note: Adam: best at the lowest lr of the grid (1e-4); its optimum may lie outside the grid
+  note: NAdam: best at the lowest lr of the grid (1e-4); its optimum may lie outside the grid
+  note: Adagrad: best at the lowest lr of the grid (3e-3); its optimum may lie outside the grid
+  note: Lion: best at the lowest lr of the grid (3e-5); its optimum may lie outside the grid
+
+Augmentation (seed 0, delta vs reference mean), best first:
+  +0.0026  Affine stronger (p 0.5, scale 0.75-1.33, rotation 45 deg)  within noise
+  +0.0025  + grayscale (p 0.2)                                        within noise
+  +0.0025  + JPEG compression q 50-95 (p 0.3)                         within noise
+  +0.0023  + perspective (p 0.25)                                     within noise
+  +0.0022  Brightness/contrast stronger (limits 0.3)                  within noise
+  +0.0018  - horizontal/vertical flips                                within noise
+  +0.0016  - Gaussian blur/noise                                      within noise
+  +0.0014  + elastic deformation (p 0.25)                             within noise
+  +0.0011  + ISO sensor noise (p 0.2)                                 within noise
+  +0.0011  + coarse dropout, mask cleared (p 0.3)                     within noise
+  +0.0007  + random shadow (p 0.25)                                   within noise
+  +0.0006  - hue/saturation/value                                     within noise
+  +0.0005  + random gamma (p 0.3)                                     within noise
+  +0.0001  + grid distortion (p 0.25)                                 within noise
+  +0.0001  + motion blur (p 0.2)                                      within noise
+  -0.0001  + sharpen (p 0.2)                                          within noise
+  -0.0001  + CLAHE (p 0.25)                                           within noise
+  -0.0019  - affine (scale 0.9-1.1, rotation 15 deg)                  within noise
+  -0.0020  + downscale 0.5-0.9 (p 0.2)                                within noise
+  -0.0031  + CutMix within the batch (p 0.5)                          worse
+  -0.0033  Uniform random crop instead of crack-biased crop           worse
+  -0.0034  - brightness/contrast                                      worse
+  -0.0036  - 90-degree rotations                                      worse
+  -0.0151  No augmentation (crack-biased crop only)                   worse
+  -> positive changes (best per factor): none
+
+Stage 2: nothing to combine.
+
+Stage 3 pool (seed 0, best first; the top 2 with a positive delta get the extra seeds):
+  opt_adamax_lr3e-4      0.4722 (+0.0049)
+  opt_adamw_lr1e-4       0.4701 (+0.0029)  control (final_controls)
+
+Final (seeds [0, 1, 2]):
+  opt_adamax_lr3e-4      0.4732 ± 0.0010
+  opt_adamw_lr1e-4       0.4699 ± 0.0011
+  ref                    0.4672 ± 0.0010
+  -> final recipe: opt_adamax_lr3e-4, +0.0060 val IoU over the reference; per seed +0.0046, +0.0053, +0.0080; Wilcoxon on per-tile IoU p = 3.41e-09
+  config: ~/ablation_c512_runs/ablation_deepcrack/FINAL.yaml
+  changes from the benchmark protocol:
+    train.optimizer: adamw -> adamax
+
+Test set (once, threshold chosen on val, seeds [0, 1, 2]):
+  opt_adamax_lr3e-4      IoU 0.3879 ± 0.0012  F1 0.5589  P 0.5990  R 0.5239  (seeds: 0.3889, 0.3882, 0.3865)
+  ref                    IoU 0.3836 ± 0.0010  F1 0.5545  P 0.5932  R 0.5206  (seeds: 0.3837, 0.3825, 0.3846)
+  -> opt_adamax_lr3e-4 vs reference on test: +0.0042 IoU; per seed +0.0051, +0.0057, +0.0019; Wilcoxon on per-tile IoU p = 0.421
+figure: ~/ablation_c512_runs/figures/ablation_deepcrack_optimizers.png
+figure: ~/ablation_c512_runs/figures/ablation_deepcrack_augmentation.png
+
+Next step: done (the test set has been used; do not tune further on it)
